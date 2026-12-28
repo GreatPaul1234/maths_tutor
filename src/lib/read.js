@@ -105,7 +105,7 @@ function readInterest(t) {
   // which amount is the interest?
   const isInterest = (n) => {
     const v = String(n).replace('.', '\\.')
-    return new RegExp(`₦?${v} (?:as |in |of )?(?:simple )?interest|interest[^.?₦\\d]{0,40}(?:is|was|of|got|earned|paid) ₦?${v}\\b|earn(?:ed|s)?(?: an interest of)? ₦?${v}\\b`, 'i').test(t)
+    return new RegExp(`₦?${v} (?:as |in |of )?(?:simple )?interest|interest(?: (?!on\\b|loan|sum|principal|money|year|a\\b)[a-z]+){0,4} (?:is|was|of|got|earned|paid|reached) ₦?${v}\\b|interest on [^.?]*? (?:is|was|reached|came to|comes to) ₦?${v}\\b|earn(?:ed|s)?(?: an interest of)? ₦?${v}\\b`, 'i').test(t)
   }
   if (wantsRate || wantsTime) {
     if (amounts.length < 2 || (wantsRate && T === undefined) || (wantsTime && R === undefined)) {
@@ -124,7 +124,7 @@ function readInterest(t) {
     if (wantsRate && months % 3) return null
     return wantsRate ? { type: 'interest', find: 'R', P, T, I, months } : { type: 'interest', find: 'T', P, R, I, months: 0 }
   }
-  if (amounts.length > 1) return null
+  if (amounts.length > 1 || /\b(beginning|original|originally|at first|extra)\b/i.test(t)) return null
   const wantsStart = /\b(principal|sum|how much (?:money )?(?:was|did|has|had) [^?]*?(?:sav|borrow|invest|deposit|put|lent|lend|start))/i.test(ask)
   const missing = []
   if (!amounts.length) missing.push(wantsStart ? 'the interest' : 'the money saved or borrowed')
@@ -136,7 +136,10 @@ function readInterest(t) {
     if (!isInterest(m) || months % 3) return null
     return { type: 'interest', find: 'P', R, T, I: m, months }
   }
-  const wantsAll = /\b(total|altogether|in all|pay back|repay|amount|all together)\b/i.test(ask) && !/\b(total|amount of) (simple )?interest\b/i.test(ask)
+  // the question must clearly ask for the interest or for everything together, not leave us guessing
+  const wantsAll = /\b(altogether|in all|pay back|repay|amount|all together|in the account|owes?|have|has|total (?!(simple )?interest))\b|\b(plus|and) (the )?(simple )?interest\b|\bwith (the )?interest\b|\btotal\?/i.test(ask) && !/\b(total|amount of) (simple )?interest\b/i.test(ask)
+  const wantsInterest = /\b(how much|what|find|calculate|work out|get|give)( is| will be| was)?( the| her| his| my| their)?( total| amount of)?( simple)? interest\b(?! rate)/i.test(ask)
+  if (wantsAll === wantsInterest) return null
   return { type: 'interest', find: wantsAll ? 'A' : 'I', P: m, R, T, months }
 }
 
@@ -159,6 +162,7 @@ function readDiff(t) {
   others.splice(others.indexOf(d), 1)
   if (!others.length) return { status: 'unclear', missing: [age ? 'what their ages add up to' : 'the money they have together'] }
   if (others.length !== 1) return null
+  if (/\b(twice|double|triple|times|half|three|each)\b/i.test(t)) return null
   const [c] = others
   const wants = who(small, big)
   if (!wants) return null
@@ -167,7 +171,7 @@ function readDiff(t) {
 }
 
 function readNumber(t) {
-  if (!/\bnumber\b/i.test(t)) return null
+  if (!/\bnumber\b/i.test(t) || /\bnumbers? of\b|\bnumbers\b|\b(total|favou?rite|smaller|both)\b|[’']s number/i.test(t)) return null
   const mul = t.match(new RegExp(`\\b(?:multipl\\w+|times)(?: it)?(?: by)? ${N}|${N} times\\b|\\b(doubl\\w+|twice)\\b|\\b(tripl\\w+|thrice)\\b`, 'i'))
   const add = t.match(new RegExp(`\\b(?:adds?|adding|plus|increased by) ${N}|${N} is added`, 'i'))
   const sub = t.match(new RegExp(`\\b(?:subtracts?|subtracting|minus|takes? away|reduced by) ${N}|${N} is (?:taken away|subtracted)`, 'i'))
@@ -192,7 +196,7 @@ function readGroups(t) {
   if (/\b(discount|profit|loss|gain|vat|tax|half|third|quarter|fraction|ratio)\b|%/i.test(t)) return null
   const ask = asked(t)
   if (!/\b(one|each|a single|1)\b/i.test(ask) && !/\b(price of|cost of|how much (is|was|does|did)) (a|an)\b/i.test(ask)) return null
-  if (/\b(more|less|fewer) than\b|\b(shared?|divided?|equally|twice|double)\b/i.test(t)) return null
+  if (/\b(more|less|fewer) than\b|\b(shared?|divided?|equally|twice|double|times|triple|numbers|follow|row)\b/i.test(t)) return null
   const story = t.replace(ask, ' ')
   if (/\b(each|apiece|per)\b/i.test(story)) return null
 
@@ -239,7 +243,8 @@ function readGroups(t) {
   const base = { type: 'groups', k, item, one, items }
 
   if (cash.length === 1) {
-    if (/\b(change|left|remaining|and an? \w+)\b/i.test(story)) {
+    if (/\b(had|has|have|with) ₦?\d/i.test(story) && !/\b(paid|pays|spent|spends|cost|costs|all|everything)\b/i.test(story)) return { status: 'unclear', missing: ['how much was spent'] }
+    if (/\b(change|left|remaining|and an? \w+)\b|\b(and|plus|with) (an?|the|one) /i.test(story)) {
       return { status: 'unclear', missing: [/\b(change|left|remaining)\b/i.test(story) ? 'how much money there was at the start' : 'the price of the other thing'] }
     }
     return { ...base, b: 0, c: cash[0], other: '', left: false }

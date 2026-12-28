@@ -1,55 +1,39 @@
-import { near, num, solve, withUnit } from './maths.js'
+import { readReply } from './reply.js'
 
-const SPACE = (import.meta.env.VITE_TUTOR_SPACE ?? '').trim()
-export const hasModel = SPACE !== ''
+const API = (import.meta.env.VITE_TUTOR_API ?? '').trim().replace(/\/+$/, '')
+export const hasModel = API !== ''
 
-const UNITS = ['naira', 'years', 'percent', '']
-let connection = null
+const LONGEST = 240000
+const wait = (ms) => new Promise((done) => { setTimeout(done, ms) })
 
-async function connect() {
-  if (!connection) {
-    connection = import('@gradio/client').then(({ Client }) => Client.connect(SPACE))
-    connection.catch(() => { connection = null })
-  }
-  return connection
-}
-
-const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-
-// The numbers in the equation must come from the question. 100 and 12 come from percent and months.
-function numbersMatch(equation, question) {
-  const read = (t) => (t.replace(/,(?=\d{3})/g, '').match(/\d+(\.\d+)?/g) ?? []).map(Number)
-  const asked = read(question)
-  return read(equation).every((n) => [1, 2, 12, 100].includes(n) || asked.includes(n) || asked.some((a) => near(a / 12, n)))
+// A free server sleeps when nobody uses it. Opening the tutor page wakes it up early.
+export function wake() {
+  if (hasModel) fetch(`${API}/health`).catch(() => {})
 }
 
 /*
-  The Space exposes /explain(question, level, simpler) and returns JSON:
-  { status: "ok" | "unclear" | "offtopic", headline, equation, answer, unit, steps: [{ text, maths }], message }
+  POST /explain takes { question, level, simpler } and returns JSON:
+  { status: "ok" | "unclear" | "offtopic", equation, answer, unit, headline, steps: [{ text, maths }], message, sure }
+  Only status and equation are needed. The website can work out the rest.
 */
-export async function askModel({ question, level, simpler }) {
-  let raw
-  try {
-    const app = await connect()
-    const result = await app.predict('/explain', { question, level, simpler })
-    raw = Array.isArray(result.data) ? result.data[0] : result.data
-    if (typeof raw === 'string') raw = JSON.parse(raw)
-  } catch (error) {
-    const why = String(error?.message ?? error?.title ?? error)
-    return { status: /quota|limit exceeded|too many requests/i.test(why) ? 'limit' : 'failed' }
+export async function askModel({ question, level, simpler, stopped = () => false }) {
+  const end = Date.now() + LONGEST
+  while (Date.now() < end && !stopped()) {
+    let reply
+    try {
+      // sent as plain text so the browser does not need an extra trip to ask for permission
+      reply = await fetch(`${API}/explain`, { method: 'POST', body: JSON.stringify({ question, level, simpler }), signal: AbortSignal.timeout(end - Date.now()) })
+    } catch {
+      if (!navigator.onLine) return { status: 'offline' }
+    }
+    if (reply?.ok) {
+      const raw = await reply.json().catch(() => null)
+      return raw ? readReply(raw, question, level) : { status: 'failed' }
+    }
+    if (reply?.status === 429) return { status: 'busy' }
+    // 502 and 503 mean it is still waking up
+    if (reply && ![502, 503, 504].includes(reply.status)) return { status: 'failed' }
+    await wait(4000)
   }
-  if (!raw || typeof raw !== 'object') return { status: 'unsure' }
-  if (raw.status === 'offtopic') return { status: 'offtopic' }
-  if (raw.status === 'unclear') return { status: 'unclear', why: text(raw.message, 240) }
-
-  const equation = text(raw.equation, 160)
-  const answer = Number(raw.answer)
-  const found = solve(equation)
-  if (!equation || !Number.isFinite(answer) || found === null || !near(found, answer) || !numbersMatch(equation, question)) return { status: 'unsure' }
-  const unit = UNITS.includes(raw.unit) ? raw.unit : ''
-  const steps = (Array.isArray(raw.steps) ? raw.steps : []).slice(0, 8).map((s) => ({ text: text(s?.text, 240), maths: text(s?.maths, 120) })).filter((s) => s.text || s.maths)
-  return {
-    status: 'ok',
-    answer: { headline: text(raw.headline, 120) || `The answer is ${unit ? withUnit(answer, unit) : num(answer)}`, steps, bars: [], checked: true },
-  }
+  return { status: 'failed' }
 }
