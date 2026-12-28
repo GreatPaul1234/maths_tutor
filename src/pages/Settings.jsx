@@ -28,7 +28,7 @@ export default function Settings() {
           <h2>About Maths Tutor</h2>
           <p className="soft">
             {hasModel
-              ? 'A small language model reads your question and writes the explanation. The website checks the answer before you see it. Your question is sent to the model, so don’t type your name or phone number.'
+              ? 'A small language model reads your question and turns it into an equation. The website does the sums and checks the answer before you see it. Your question is sent to the model, so don’t type your name or phone number.'
               : 'For now, the tutor works with fixed rules, so it only knows some kinds of question. Your questions stay on this device.'}
           </p>
           <p className="soft">It can still make mistakes. If something looks wrong, ask your teacher.</p>

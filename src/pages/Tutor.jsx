@@ -4,7 +4,7 @@ import Layout, { useOnline } from '../components/Layout.jsx'
 import Icon from '../components/Icon.jsx'
 import { Answer, SimpleAnswer } from '../components/Answer.jsx'
 import { Button } from '../components/ui.jsx'
-import { hasModel } from '../lib/model.js'
+import { hasModel, wake } from '../lib/model.js'
 import { money, withUnit } from '../lib/maths.js'
 import { levelName, useStore } from '../store.jsx'
 import { useTutor } from '../tutor.jsx'
@@ -57,8 +57,8 @@ function Reply({ turn, last }) {
     return (
       <div className="card">
         <div className="working" aria-hidden="true"><i /><i /><i /><i /></div>
-        <h2>{s === 'waking' ? 'The tutor is waking up' : 'Working it out'}</h2>
-        <p className="soft">{s === 'waking' ? 'The first question can take longer. Your question is safe, so keep this page open.' : 'Reading the story, then checking the answer.'}</p>
+        <h2>{s === 'waking' ? 'Still working on it' : 'Working it out'}</h2>
+        <p className="soft">{s === 'waking' ? 'A new question can take about a minute. If the tutor was asleep, it needs a bit longer. Keep this page open.' : 'Reading the story, then checking the answer.'}</p>
         <Button look="line" onClick={stop}>Stop</Button>
       </div>
     )
@@ -148,6 +148,7 @@ function Reply({ turn, last }) {
   const words = {
     unsure: ['I’m not sure about this one', 'My answer did not pass the check, so I won’t show it to you. Try writing the question in a shorter way, or ask your teacher.'],
     offline: ['You are offline', 'Turn on your data or Wi-Fi, then send it again. Lessons and practice still work.'],
+    busy: ['Many people are asking now', 'Wait a minute, then send it again. Your question is still here.'],
     failed: ['The tutor did not answer', 'Something went wrong on our side. Your question is still here.'],
   }[s] ?? ['The tutor did not answer', 'Something went wrong on our side. Your question is still here.']
   return (
@@ -168,6 +169,12 @@ export default function Tutor() {
   const box = useRef(null)
   const now = turns.at(-1)
   const busy = now?.status === 'thinking' || now?.status === 'waking'
+
+  useEffect(() => {
+    wake()
+    const often = setInterval(() => { if (!document.hidden) wake() }, 10 * 60 * 1000)
+    return () => clearInterval(often)
+  }, [])
 
   useEffect(() => {
     if (!now) return
