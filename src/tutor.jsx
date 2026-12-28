@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { explain, explainSimply } from './lib/explain.js'
+import { near } from './lib/maths.js'
 import { readQuestion } from './lib/read.js'
 import { askModel, hasModel } from './lib/model.js'
 import { IDEAS } from './data/lessons.js'
@@ -22,6 +23,13 @@ function answerByRules(question, level) {
   return { status: 'ok', answer, problem: r.problem }
 }
 
+// When the fixed rules can read every part of the question, they have the last word.
+function settle(reply, rules, valueOf) {
+  if (rules?.status !== 'ok') return reply
+  if (reply.status !== 'ok') return rules
+  return near(reply.answer.value, valueOf(rules)) ? reply : rules
+}
+
 function simplerByRules(turn) {
   return { status: 'ok', simple: explainSimply(turn.problem), problem: turn.problem }
 }
@@ -41,7 +49,7 @@ export function TutorProvider({ children }) {
     }, 8000)
     let result
     try {
-      result = await work()
+      result = await work(() => !mine())
     } catch {
       result = { status: 'failed' }
     }
@@ -53,12 +61,12 @@ export function TutorProvider({ children }) {
     const question = text.trim().slice(0, 500)
     if (!question) return
     setDraft('')
-    run({ say: question, question, level }, async () => {
+    run({ say: question, question, level }, async (stopped) => {
       if (hasModel) {
-        const local = readQuestion(question)
-        if (local.status === 'idea') return { status: 'idea', idea: IDEAS[local.id] }
-        if (!navigator.onLine) return { status: 'offline' }
-        return askModel({ question, level, simpler: false })
+        const rules = answerByRules(question, level)
+        if (rules.status === 'idea') return rules
+        if (!navigator.onLine) return rules.status === 'ok' ? rules : { status: 'offline' }
+        return settle(await askModel({ question, level, simpler: false, stopped }), rules, (r) => r.answer.answer)
       }
       await wait(500)
       return answerByRules(question, level)
@@ -67,10 +75,12 @@ export function TutorProvider({ children }) {
 
   const simpler = useCallback((turn) => {
     const next = { say: 'Explain it more simply', question: turn.question, level: turn.level, isSimple: true }
-    run(next, async () => {
+    run(next, async (stopped) => {
       if (hasModel && !turn.problem) {
-        if (!navigator.onLine) return { status: 'offline' }
-        return askModel({ question: turn.question, level: turn.level, simpler: true })
+        const read = readQuestion(turn.question)
+        const rules = read.status === 'ok' ? simplerByRules({ ...turn, problem: read.problem }) : null
+        if (!navigator.onLine) return rules ?? { status: 'offline' }
+        return settle(await askModel({ question: turn.question, level: turn.level, simpler: true, stopped }), rules, (r) => r.simple.answer)
       }
       await wait(400)
       return simplerByRules(turn)
