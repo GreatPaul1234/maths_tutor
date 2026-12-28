@@ -24,20 +24,17 @@ npm run dev
 
 Without any settings, the tutor uses fixed rules in `src/lib/read.js` and `src/lib/explain.js`.
 
-To use a language model, host it on a Hugging Face Space and set `VITE_TUTOR_SPACE` to its name (`username/space-name`). The Space needs an endpoint called `/explain` that takes `question`, `level` (`primary`, `jss` or `ss`) and `simpler` (true or false), and returns JSON:
+To use the language model, put the `maths-tutor-api` folder on Render, then set `VITE_TUTOR_API` to its address, for example `https://maths-tutor-api.onrender.com`. In Vercel this is under **Settings > Environment Variables**. Redeploy after you change it.
+
+The model reads the question and writes an equation:
 
 ```json
-{
-  "status": "ok",
-  "headline": "One pen is ₦150",
-  "equation": "3x + 200 = 650",
-  "answer": 150,
-  "unit": "naira",
-  "steps": [{ "text": "Take the book away from both sides.", "maths": "3x = 450" }]
-}
+{ "status": "ok", "equation": "3x + 200 = 650" }
 ```
 
-`status` can also be `unclear` (with a `message`) or `offtopic`. The site solves the equation itself and hides any answer that does not match.
+`status` can also be `unclear` (with a `message`) or `offtopic`. The model may also send `answer`, `unit`, `headline` and `steps`, and the site uses them when every sum is right.
+
+The site solves the equation itself. It hides the answer when the equation cannot be solved, gives zero or less, gives a part of something that can only be counted whole (like 4.8 goats), uses numbers that are not in the question, forgets the 100 in percent, or when the model says `"sure": false`. When the fixed rules can also read the question, their answer wins. See `src/lib/reply.js` and `src/lib/working.js`.
 
 ## Credits
 
